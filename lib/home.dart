@@ -13,6 +13,7 @@ class _HomeState extends State<Home> {
   String showExp = '';
   String expression = '';
   String result = '';
+  bool isResultDisplayed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +85,7 @@ class _HomeState extends State<Home> {
                                     expression = '';
                                     showExp = '';
                                     result = '';
+                                    isResultDisplayed = false;
                                   },
                                 );
                               }
@@ -244,13 +246,7 @@ class _HomeState extends State<Home> {
                               if (mounted) {
                                 setState(
                                   () {
-                                    if (expression.isNotEmpty) {
-                                      expression = expression.substring(0, expression.length - 1);
-                                      showExp = showExp.substring(0, showExp.length - 1);
-                                      if (expression.contains(RegExp(r'[+/*%-]'))) {
-                                        clickEvaluation();
-                                      }
-                                    }
+                                    backspace();
                                   },
                                 );
                               }
@@ -694,44 +690,109 @@ class _HomeState extends State<Home> {
       showExp = '';
       expression = '';
       result = '';
+      isResultDisplayed = false;
     }
+
     if (button == '=') {
       if (expression.isNotEmpty) {
         evaluateExpression();
       }
-    } else {
-      if (button == 'x' || button == '+' || button == '/') {
-        if (expression.isNotEmpty) {
-          if (expression.endsWith('*') || expression.endsWith('+') || expression.endsWith('/') || expression.endsWith('-')) {
-            if (button == 'x') {
-              expression = '${expression.substring(0, expression.length - 1)}*';
-            } else {
-              expression = expression.substring(0, expression.length - 1) + button;
-            }
-            showExp = showExp.substring(0, showExp.length - 1) + button;
+      return;
+    }
+
+    bool isOperator(String char) => char == 'x' || char == '+' || char == '/' || char == '-' || char == '%';
+
+    if (isOperator(button)) {
+      isResultDisplayed = false;
+      if (expression.isEmpty) {
+        if (button == '-') {
+          expression = '-';
+          showExp = '-';
+        }
+        return;
+      }
+
+      String lastChar = expression.substring(expression.length - 1);
+      if (button == 'x' || button == '+' || button == '/' || button == '%') {
+        // Replace all trailing operators with the new one
+        while (expression.isNotEmpty && (expression.endsWith('*') || expression.endsWith('+') || expression.endsWith('/') || expression.endsWith('-') || expression.endsWith('%'))) {
+          expression = expression.substring(0, expression.length - 1);
+          showExp = showExp.substring(0, showExp.length - 1);
+        }
+        String op = button == 'x' ? '*' : button;
+        expression += op;
+        showExp += button;
+      } else if (button == '-') {
+        // Allow '-' after '*', '/', or '+' for negative numbers, but not after another '-'
+        if (lastChar == '-') {
+          // Replace last '-' with '-' (no change) or just do nothing
+        } else {
+          expression += '-';
+          showExp += '-';
+        }
+      }
+    } else if (button == '.') {
+      if (isResultDisplayed) {
+        expression = '0.';
+        showExp = '0.';
+        isResultDisplayed = false;
+      } else {
+        // Find current number (after last operator)
+        String lastNum = expression.split(RegExp(r'[*+/-]')).last;
+        if (!lastNum.contains('.')) {
+          if (lastNum.isEmpty) {
+            expression += '0.';
+            showExp += '0.';
           } else {
-            if (button == 'x') {
-              expression = '$expression*';
-            } else {
-              expression = expression + button;
-            }
-            showExp = showExp + button;
+            expression += '.';
+            showExp += '.';
           }
         }
-      } else {
-        expression = expression + button;
-        showExp = showExp + button;
       }
-      if (expression.contains(RegExp(r'[+/*%-]'))) {
-        clickEvaluation();
+    } else {
+      // It's a number (0-9 or 00)
+      if (isResultDisplayed) {
+        expression = button == '00' ? '0' : button;
+        showExp = button == '00' ? '0' : button;
+        isResultDisplayed = false;
+      } else {
+        String lastNum = expression.split(RegExp(r'[*+/-]')).last;
+        if (lastNum == '0') {
+          if (button != '00') {
+            expression = expression.substring(0, expression.length - 1) + button;
+            showExp = showExp.substring(0, showExp.length - 1) + button;
+          }
+        } else {
+          expression += button;
+          showExp += button;
+        }
       }
     }
+
+    if (expression.contains(RegExp(r'[+/*%-]'))) {
+      clickEvaluation();
+    } else {
+      setState(() {
+        result = '';
+      });
+    }
+  }
+
+  String _getCleanExpression() {
+    String evalExpr = expression;
+    while (evalExpr.isNotEmpty && (evalExpr.endsWith('*') || evalExpr.endsWith('+') || evalExpr.endsWith('/') || evalExpr.endsWith('-') || evalExpr.endsWith('%'))) {
+      evalExpr = evalExpr.substring(0, evalExpr.length - 1);
+    }
+    return evalExpr;
   }
 
   void evaluateExpression() {
     try {
+      String evalExpr = _getCleanExpression();
+      if (evalExpr.isEmpty) return;
+
       Parser p = Parser();
-      Expression exp = p.parse(expression);
+      Expression exp = p.parse(evalExpr);
       ContextModel cm = ContextModel();
       double value = exp.evaluate(EvaluationType.REAL, cm);
       setState(
@@ -743,17 +804,42 @@ class _HomeState extends State<Home> {
           }
           expression = showExp;
           result = '';
+          isResultDisplayed = true;
         },
       );
     } catch (e) {
-      showExp = "Expression Error";
+      setState(() {
+        showExp = "Expression Error";
+        isResultDisplayed = false;
+      });
+    }
+  }
+
+  void backspace() {
+    if (expression.isNotEmpty) {
+      expression = expression.substring(0, expression.length - 1);
+      showExp = showExp.substring(0, showExp.length - 1);
+      isResultDisplayed = false;
+      if (expression.contains(RegExp(r'[+/*%-]'))) {
+        clickEvaluation();
+      } else {
+        result = '';
+      }
     }
   }
 
   void clickEvaluation() {
     try {
+      String evalExpr = _getCleanExpression();
+      if (evalExpr.isEmpty || !evalExpr.contains(RegExp(r'[+/*%-]'))) {
+        setState(() {
+          result = '';
+        });
+        return;
+      }
+
       Parser p = Parser();
-      Expression exp = p.parse(expression);
+      Expression exp = p.parse(evalExpr);
       ContextModel cm = ContextModel();
       double value = exp.evaluate(EvaluationType.REAL, cm);
       setState(
@@ -766,7 +852,9 @@ class _HomeState extends State<Home> {
         },
       );
     } catch (e) {
-      result = "";
+      setState(() {
+        result = "";
+      });
     }
   }
 }
